@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>별똥별 잡기 게임</title>
+    <style>
+        /* 도트 스타일을 위한 기본 설정 및 배경 */
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #000a12; /* 아주 어두운 밤하늘 */
+            color: #ffffff;
+            font-family: 'Courier New', Courier, monospace; /* 도트 느낌의 폰트 */
+            overflow: hidden; /* 별이 화면 밖으로 안 나가게 */
+            cursor: default;
+        }
+
+        /* 메인 게임 영역 */
+        #game-container {
+            position: relative;
+            width: 80vw;
+            height: 60vh;
+            max-width: 800px;
+            max-height: 600px;
+            border: 5px solid #ffeb3b; /* 황금색 테두리 */
+            background-color: #1a237e; /* 어두운 남색 하늘 */
+            box-shadow: 0 0 20px #ffeb3b;
+            overflow: hidden;
+            border-radius: 8px;
+        }
+
+        /* 정보 표시 영역 (점수, 타이머) */
+        #info-bar {
+            width: 100%;
+            display: flex;
+            justify-content: space-around;
+            padding: 10px 0;
+            font-size: 1.5em;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px #000000;
+        }
+
+        /* 별똥별 스타일 */
+        .shooting-star {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background-color: #ffff00; /* 밝은 노란색 */
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 10px 5px rgba(255, 255, 0, 0.7); /* 빛나는 효과 */
+            transition: opacity 0.1s;
+            animation: fall linear infinite; /* JavaScript에서 duration 설정 */
+            /* 도트 스타일을 위한 픽셀화 효과 (선택 사항) */
+            image-rendering: pixelated; 
+        }
+        
+        /* 별똥별 떨어지는 애니메이션 (CSS만으로는 랜덤한 속도/경로 구현 어려움. JS로 제어) */
+        @keyframes fall {
+            from { transform: translateY(0) rotate(0); }
+            to { transform: translateY(100vh) rotate(360deg); }
+        }
+
+        /* 'Make a wish!' 텍스트 스타일 */
+        #wish-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 3em;
+            color: #ff9800; /* 오렌지색 */
+            text-shadow: 4px 4px #000000;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none; /* 클릭 방지 */
+            z-index: 100;
+        }
+
+        /* 게임 오버/시작 화면 */
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            z-index: 200;
+        }
+
+        #overlay h2 {
+            font-size: 3em;
+            color: #ffeb3b;
+            margin-bottom: 20px;
+        }
+
+        #overlay p {
+            font-size: 1.5em;
+            margin-bottom: 30px;
+        }
+
+        /* 시작/재시작 버튼 */
+        #start-button {
+            padding: 10px 20px;
+            font-size: 1.5em;
+            background-color: #4caf50; /* 초록색 */
+            color: white;
+            border: 3px solid #c8e6c9;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            font-family: inherit;
+        }
+
+        #start-button:hover {
+            background-color: #388e3c;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info-bar">
+        <div id="score-display">점수: 0</div>
+        <div id="timer-display">시간: 20</div>
+    </div>
+
+    <div id="game-container">
+        <div id="wish-text">Make a wish!</div>
+
+        <div id="overlay">
+            <h2 id="overlay-title">별똥별 잡기 게임</h2>
+            <p id="overlay-message">별똥별을 클릭해서 점수를 얻으세요!<br>제한 시간은 20초입니다.</p>
+            <button id="start-button">게임 시작</button>
+        </div>
+    </div>
+
+    <script>
+        const gameContainer = document.getElementById('game-container');
+        const scoreDisplay = document.getElementById('score-display');
+        const timerDisplay = document.getElementById('timer-display');
+        const wishText = document.getElementById('wish-text');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayMessage = document.getElementById('overlay-message');
+        const startButton = document.getElementById('start-button');
+
+        let score = 0;
+        let timeLeft = 20;
+        let gameInterval;
+        let starCreationInterval;
+        let isGameRunning = false;
+
+        const GAME_DURATION = 20; // 초
+        const STAR_APPEARANCE_RATE = 800; // 밀리초 (새 별 생성 주기)
+
+        /**
+         * 점수를 1점 올리고 화면에 업데이트합니다.
+         */
+        function increaseScore() {
+            if (!isGameRunning) return;
+            score++;
+            scoreDisplay.textContent = `점수: ${score}`;
+            showWishText();
+        }
+
+        /**
+         * 'Make a wish!' 텍스트를 잠깐 보여줍니다.
+         */
+        function showWishText() {
+            wishText.style.opacity = '1';
+            setTimeout(() => {
+                wishText.style.opacity = '0';
+            }, 500); // 0.5초 동안 보여줌
+        }
+
+        /**
+         * 새로운 별똥별을 생성합니다.
+         */
+        function createStar() {
+            if (!isGameRunning) return;
+
+            const star = document.createElement('div');
+            star.classList.add('shooting-star');
+            
+            // 랜덤 위치 (화면 왼쪽 10% ~ 오른쪽 90% 사이)
+            const randomX = Math.random() * 80 + 10; 
+            star.style.left = `${randomX}%`;
+            
+            // 맨 위에서 시작
+            star.style.top = `-20px`;
+
+            // 랜덤한 크기 (15px ~ 25px)
+            const size = Math.floor(Math.random() * 10 + 15);
+            star.style.width = `${size}px`;
+            star.style.height = `${size}px`;
+            
+            // 랜덤한 떨어지는 속도 (빠르게: 1.5초 ~ 느리게: 3.5초)
+            const duration = Math.random() * 2 + 1.5; 
+            star.style.animationDuration = `${duration}s`;
+            
+            // 랜덤한 각도 (별이 비스듬히 떨어지도록)
+            const angle = Math.random() * 20 - 10; // -10도 ~ +10도 사이
+            star.style.transform = `rotate(${angle}deg)`;
+
+
+            // 별 클릭 이벤트
+            star.addEventListener('click', (e) => {
+                // 이벤트 버블링 방지 및 점수 획득
+                e.stopPropagation();
+                increaseScore();
+                // 잡은 별은 바로 제거
+                star.remove();
+            });
+
+            // 별이 화면 밖으로 완전히 떨어졌을 때 (게임 영역 밖)
+            star.addEventListener('animationend', () => {
+                // 게임 컨테이너 높이를 기준으로 계산
+                const containerHeight = gameContainer.clientHeight;
+                const starY = star.getBoundingClientRect().top - gameContainer.getBoundingClientRect().top;
+                
+                // 별이 컨테이너 바닥을 넘어갔다면 제거
+                if (starY >= containerHeight) {
+                    star.remove();
+                }
+            });
+
+            gameContainer.appendChild(star);
+
+            // 별이 2초 후에도 남아있다면 제거 (애니메이션이 끝나지 않은 경우를 대비)
+            setTimeout(() => {
+                if(gameContainer.contains(star)) {
+                    star.remove();
+                }
+            }, duration * 1000 + 500); // 애니메이션 시간 + 0.5초 여유
+
+        }
+
+
+        /**
+         * 타이머를 업데이트하고 게임 종료를 확인합니다.
+         */
+        function updateTimer() {
+            if (!isGameRunning) return;
+            timeLeft--;
+            timerDisplay.textContent = `시간: ${timeLeft}`;
+
+            if (timeLeft <= 0) {
+                endGame();
+            }
+        }
+
+        /**
+         * 게임을 시작합니다.
+         */
+        function startGame() {
+            score = 0;
+            timeLeft = GAME_DURATION;
+            isGameRunning = true;
+            scoreDisplay.textContent = `점수: ${score}`;
+            timerDisplay.textContent = `시간: ${timeLeft}`;
+            overlay.style.display = 'none';
+
+            // 이전 별 제거
+            document.querySelectorAll('.shooting-star').forEach(s => s.remove());
+
+            // 타이머 시작 (1초마다 업데이트)
+            gameInterval = setInterval(updateTimer, 1000); 
+
+            // 별똥별 생성 시작
+            starCreationInterval = setInterval(createStar, STAR_APPEARANCE_RATE);
+
+            // 첫 별은 바로 생성
+            createStar();
+        }
+
+        /**
+         * 게임을 종료하고 결과를 표시합니다.
+         */
+        function endGame() {
+            isGameRunning = false;
+            clearInterval(gameInterval);
+            clearInterval(starCreationInterval);
+
+            overlayTitle.textContent = "게임 종료!";
+            overlayMessage.innerHTML = `최종 점수는 **${score}점**입니다.<br>수고하셨어요!`;
+            startButton.textContent = "다시 시작";
+            overlay.style.display = 'flex';
+        }
+
+        // 시작 버튼 이벤트 리스너
+        startButton.addEventListener('click', startGame);
+
+        // 초기 설정: 별똥별이 아닌 곳을 클릭해도 점수 변화 없음 (컨테이너 클릭 이벤트 제거)
+        // gameContainer.addEventListener('click', () => {});
+    </script>
+</body>
+</html>
